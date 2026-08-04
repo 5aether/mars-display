@@ -26,7 +26,7 @@
           config = lib.mkIf cfg.enable (lib.mkMerge [
             {
               # install binary
-              environment.systemPackages = [ self.packages.${pkgs.system}.default ];
+              environment.systemPackages = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 
               # udev rule to get it working without sudo
               services.udev.extraRules = ''
