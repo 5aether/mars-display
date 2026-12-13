@@ -3,9 +3,10 @@
     nixpkgs.url = "github:NixOS/nixpkgs?ref=nixos-26.05";
     crane.url = "github:ipetkov/crane";
     flake-utils.url = "github:numtide/flake-utils";
+    rust-overlay.url = "github:oxalica/rust-overlay";
   };
 
-  outputs = { self, nixpkgs, crane, flake-utils, ... }:
+  outputs = { self, nixpkgs, crane, flake-utils, rust-overlay, ... }:
     let
       # nixosModule
       nixosModule = { config, lib, pkgs, ... }:
@@ -55,22 +56,50 @@
     # compile-time
     flake-utils.lib.eachDefaultSystem (system:
       let
-        pkgs = nixpkgs.legacyPackages.${system};
-        craneLib = crane.mkLib pkgs;
-
-        assetFilter = path: type:
-          (craneLib.filterCargoSources path type) ||
-          (builtins.match ".*\\.(jpg|jpeg|png|ttf|otf)$" path != null);
+        pkgs = import nixpkgs {
+          inherit system;
+          overlays = [ rust-overlay.overlays.default ];
+        };
+        toolchain = pkgs.rust-bin.nightly.latest.default;
+        craneLib = (crane.mkLib pkgs).overrideToolchain toolchain;
 
         src = pkgs.lib.cleanSourceWith {
           src = ./.;
-          filter = assetFilter;
+          filter = craneLib.filterCargoSources;
         };
       in
     {
-      packages.default = craneLib.buildPackage {
-        inherit src;
-      };
+              packages.default = craneLib.buildPackage {
+          inherit src;
+          nativeBuildInputs = with pkgs; [
+            pkg-config
+            makeWrapper
+            autoPatchelfHook
+          ];
+          buildInputs = with pkgs; [
+            fontconfig
+            wayland
+            libxkbcommon
+            libxcb
+            vulkan-headers
+            vulkan-loader
+            libx11
+            libxcursor
+            libxrandr
+            libxi
+            glib
+            gtk3
+            curl
+            ffmpeg
+          ];
+          postInstall = ''
+            for bin in $out/bin/*; do
+              wrapProgram "$bin" \
+                --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath (with pkgs; [ wayland libxkbcommon libxcb vulkan-loader libx11 libxcursor libxrandr libxi fontconfig glib gtk3 ]) }" \
+                --prefix PATH : "${pkgs.lib.makeBinPath (with pkgs; [ curl ffmpeg ]) }"
+            done
+          '';
+        };
     }) // {
       # export the nixosModule
       nixosModules.default = nixosModule;
